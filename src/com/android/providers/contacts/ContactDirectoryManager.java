@@ -55,6 +55,7 @@ public class ContactDirectoryManager {
 
     public static final String PROPERTY_DIRECTORY_SCAN_COMPLETE = "directoryScanComplete";
     public static final String CONTACT_DIRECTORY_META_DATA = "android.content.ContactDirectory";
+    private static final String LOCAL_ONLY_DIRECTORY_SCAN_VERSION = "local-only-v1";
 
     public class DirectoryInfo {
         long id;
@@ -184,13 +185,14 @@ public class ContactDirectoryManager {
 
     private void scanAllPackagesIfNeeded() {
         String scanComplete = getDbHelper().getProperty(PROPERTY_DIRECTORY_SCAN_COMPLETE, "0");
-        if (!"0".equals(scanComplete)) {
+        if (LOCAL_ONLY_DIRECTORY_SCAN_VERSION.equals(scanComplete)) {
             return;
         }
 
         long start = SystemClock.currentThreadTimeMillis();
         int count = scanAllPackages();
-        getDbHelper().setProperty(PROPERTY_DIRECTORY_SCAN_COMPLETE, "1");
+        getDbHelper().setProperty(PROPERTY_DIRECTORY_SCAN_COMPLETE,
+                LOCAL_ONLY_DIRECTORY_SCAN_VERSION);
         long end = SystemClock.currentThreadTimeMillis();
         Log.i(TAG, "Discovered " + count + " contact directories in " + (end - start) + "ms");
 
@@ -212,26 +214,10 @@ public class ContactDirectoryManager {
      */
     @VisibleForTesting
     static Set<String> getDirectoryProviderPackages(PackageManager pm) {
-        final Set<String> ret = Sets.newHashSet();
-
-        // Note to 3rd party developers:
-        // queryContentProviders() is a public API but this method doesn't officially support
-        // the GET_META_DATA flag.  Don't use it in your app.
-        final List<ProviderInfo> providers = pm.queryContentProviders(null, 0,
-                PackageManager.GET_META_DATA);
-        if (providers == null) {
-            return ret;
-        }
-        for (ProviderInfo provider : providers) {
-            if (isDirectoryProvider(provider)) {
-                ret.add(provider.packageName);
-            }
-        }
-        if (DEBUG) {
-            Log.d(TAG, "Found " + ret.size() + " directory provider packages");
-        }
-
-        return ret;
+        // Project Kousaka keeps contact search local. Apart from avoiding unnecessary remote
+        // contact lookups, this avoids asking PackageManager for metadata from every provider
+        // in one Binder transaction. Large application manifests can exceed Binder's limit.
+        return Sets.newHashSet();
     }
 
     @VisibleForTesting
@@ -326,18 +312,7 @@ public class ContactDirectoryManager {
      * an installed package.
      */
     public void onPackageChanged(String packageName) {
-        PackageInfo packageInfo = null;
-
-        try {
-            packageInfo = mPackageManager.getPackageInfo(packageName,
-                    PackageManager.GET_PROVIDERS | PackageManager.GET_META_DATA);
-        } catch (NameNotFoundException e) {
-            // The package got removed
-            packageInfo = new PackageInfo();
-            packageInfo.packageName = packageName;
-        }
-
-        updateDirectoriesForPackage(packageInfo, false);
+        // Remote contact directories are intentionally disabled in this build.
     }
 
 
